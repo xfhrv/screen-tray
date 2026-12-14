@@ -1,0 +1,17 @@
+# Build output
+ScreenTray.exe
+ScreenTray.pdb
+dist/
+*.zip
+
+# Runtime logs / local files
+*.log
+*.tmp
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
