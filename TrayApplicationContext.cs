@@ -5,7 +5,9 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Threading;
 using System.Windows.Forms;
+using Timer = System.Windows.Forms.Timer;
 
 namespace ScreenTray
 {
@@ -17,10 +19,15 @@ namespace ScreenTray
         private readonly bool ownsIcon;
         private readonly Font boldFont;
         private readonly List<TrayFeature> features;
-        private readonly Timer welcomeTimer;
+        private readonly Timer activateTimer;
+        private readonly Timer startupMenuTimer;
+        private readonly Timer taskbarTimer;
+        private readonly TaskbarWatcher taskbarWatcher;
+        private readonly EventWaitHandle activateEvent;
 
-        internal TrayApplicationContext()
+        internal TrayApplicationContext(EventWaitHandle activateEvent, bool isAutostart)
         {
+            this.activateEvent = activateEvent;
             boldFont = new Font(SystemFonts.MenuFont, FontStyle.Bold);
             bool owns;
             appIcon = LoadAppIcon(out owns);
@@ -47,12 +54,24 @@ namespace ScreenTray
 
             RebuildMenu();
 
-            if (StartupManager.IsFirstRun())
+            taskbarWatcher = new TaskbarWatcher();
+            taskbarWatcher.TaskbarCreated += OnTaskbarCreated;
+
+            taskbarTimer = new Timer();
+            taskbarTimer.Interval = 1000;
+            taskbarTimer.Tick += OnTaskbarTimerTick;
+
+            activateTimer = new Timer();
+            activateTimer.Interval = 300;
+            activateTimer.Tick += OnActivateTimer;
+            activateTimer.Start();
+
+            if (!isAutostart)
             {
-                welcomeTimer = new Timer();
-                welcomeTimer.Interval = 900;
-                welcomeTimer.Tick += OnWelcomeTimer;
-                welcomeTimer.Start();
+                startupMenuTimer = new Timer();
+                startupMenuTimer.Interval = 500;
+                startupMenuTimer.Tick += OnStartupMenuTimer;
+                startupMenuTimer.Start();
             }
         }
 
@@ -84,21 +103,64 @@ namespace ScreenTray
             return SystemIcons.Application;
         }
 
-        private void OnWelcomeTimer(object sender, EventArgs e)
+        private void OnStartupMenuTimer(object sender, EventArgs e)
         {
-            if (welcomeTimer != null) welcomeTimer.Stop();
-            if (!StartupManager.IsFirstRun()) return;
-            StartupManager.MarkWelcomeShown();
-            ShowBalloon("屏幕小管家已启动",
-                "右键（或左键）点击托盘图标：旋转屏幕、开关 HDR。",
-                ToolTipIcon.Info);
+            if (startupMenuTimer != null) startupMenuTimer.Stop();
+            ShowMenuAtCursor();
+        }
+
+        private void OnActivateTimer(object sender, EventArgs e)
+        {
+            if (activateEvent == null) return;
+
+            bool signaled = false;
+            while (activateEvent.WaitOne(0)) signaled = true;
+            if (!signaled) return;
+
+            RestoreTrayIcon();
+            ShowMenuAtCursor();
+        }
+
+        private void OnTaskbarCreated(object sender, EventArgs e)
+        {
+            if (taskbarTimer != null)
+            {
+                taskbarTimer.Stop();
+                taskbarTimer.Start();
+            }
+        }
+
+        private void OnTaskbarTimerTick(object sender, EventArgs e)
+        {
+            if (taskbarTimer != null) taskbarTimer.Stop();
+            RestoreTrayIcon();
+        }
+
+        private void RestoreTrayIcon()
+        {
+            try
+            {
+                notifyIcon.Visible = false;
+                notifyIcon.Visible = true;
+            }
+            catch (Exception ex)
+            {
+                AppLog.WriteException("恢复托盘图标失败", ex);
+            }
+        }
+
+        private void ShowMenuAtCursor()
+        {
+            if (menu == null || menu.IsDisposed) return;
+            if (menu.Visible) menu.Close();
+            menu.Show(Cursor.Position);
         }
 
         private void OnTrayMouseClick(object sender, MouseEventArgs e)
         {
             if (e.Button == MouseButtons.Left)
             {
-                menu.Show(Cursor.Position);
+                ShowMenuAtCursor();
             }
         }
 
@@ -334,7 +396,10 @@ namespace ScreenTray
         {
             if (disposing)
             {
-                if (welcomeTimer != null) welcomeTimer.Dispose();
+                if (activateTimer != null) activateTimer.Dispose();
+                if (startupMenuTimer != null) startupMenuTimer.Dispose();
+                if (taskbarTimer != null) taskbarTimer.Dispose();
+                if (taskbarWatcher != null) taskbarWatcher.Dispose();
                 if (notifyIcon != null)
                 {
                     notifyIcon.Visible = false;

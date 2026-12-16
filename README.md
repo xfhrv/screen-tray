@@ -23,18 +23,24 @@ Windows 的显示方向藏在「设置 → 系统 → 屏幕 → 显示方向」
 - **多显示器**：每台显示器单独选择方向；HDR 也按显示器分别切换。
 - **HDR 开关**：当前显示器支持 HDR 时直接一键开启 / 关闭；不支持的显示器会置灰。支持 HDR 的显示器会显示 `开启 HDR` 或 `关闭 HDR`。
 - **开机自动启动**：菜单里可选，默认关闭；只写当前用户注册表，不需要管理员。
-- **其他**：打开 Windows 显示设置、单实例运行、操作日志、错误提示。
+- **其他**：打开 Windows 显示设置、单实例运行（再次启动会唤出托盘图标和菜单）、操作日志、错误提示。
 - **无驱动、无服务、不联网**：只在点击菜单时调用 Windows 系统显示接口。
 
 ## 使用
 
-1. 从 [Releases](https://github.com/xfhrv/screen-tray/releases/latest) 下载 `ScreenTray-v1.0.0-windows.zip`。
+1. 从 [Releases](https://github.com/xfhrv/screen-tray/releases/latest) 下载 `ScreenTray-v1.0.1-windows.zip`。
 2. 解压到任意文件夹，保持 `ScreenTray.exe` 和 `ScreenTray.exe.config` 在一起。
 3. 双击 `ScreenTray.exe`。
 4. Windows 11 默认会把新图标收进任务栏右下角的 `^` 溢出区。点开 `^`，找到蓝色显示器图标，可以把它拖到任务栏常驻。
 5. 右键（或左键单击）图标打开菜单。
 
-如果提示程序已在运行，说明它已经在托盘里了——去 `^` 里找图标即可。
+手动启动时菜单会自动弹出一次，方便确认程序已启动；如果图标被 Windows 收进 `^`，把图标拖到任务栏即可。再次双击程序会唤出已有的托盘图标并打开菜单，不会重复启动。
+
+### 首次运行可能看到 SmartScreen 提示
+
+当前发布包没有代码签名，从浏览器下载后首次运行可能看到「Windows 已保护你的电脑 / 发布者未知」。点「仍要运行」即可。
+
+如果不想看到这个提示：下载 zip 后，先右键 zip → 属性 → 勾选「解除锁定」→ 确定，再解压运行。这样解压出来的 exe 不会带“来自互联网”的标记。
 
 ### 菜单说明
 
@@ -72,6 +78,7 @@ HKCU\Software\Microsoft\Windows\CurrentVersion\Run
 - HDR 切换时屏幕可能短暂黑屏或闪烁，属于正常现象。
 - 部分虚拟显示器、远程桌面或克隆模式下可能不支持旋转 / HDR，菜单会尽量提示失败原因。
 - 开机自启记录的是 exe 当前路径；移动程序后需要重新勾选一次。
+- 发布包暂未做代码签名，SmartScreen 会在首次运行时提示“发布者未知”；点「仍要运行」或先解除 zip 的锁定。
 
 ## 从源码构建
 
@@ -84,7 +91,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 生成 `ScreenTray.exe`。打包发布 zip：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\package.ps1 -Version 1.0.0
+powershell -ExecutionPolicy Bypass -File .\package.ps1 -Version 1.0.1
 ```
 
 ## 项目结构
@@ -93,6 +100,7 @@ powershell -ExecutionPolicy Bypass -File .\package.ps1 -Version 1.0.0
 ScreenTray.exe.config   DPI 感知配置（随 exe 发布）
 Program.cs              入口、单实例
 TrayApplicationContext.cs  托盘、菜单、动作、通知
+TaskbarWatcher.cs       Explorer 重启后恢复托盘图标
 TrayFeatures.cs         旋转屏幕 / HDR 菜单功能
 DisplayApi.cs           DisplayConfig P/Invoke 封装
 StartupManager.cs       开机自启

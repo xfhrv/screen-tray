@@ -8,7 +8,6 @@ namespace ScreenTray
     {
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValue = "ScreenTray";
-        private const string SettingsKey = @"Software\ScreenTray";
 
         public static bool IsEnabled()
         {
@@ -35,7 +34,7 @@ namespace ScreenTray
                 if (key == null) throw new InvalidOperationException("无法写入当前用户的开机启动项。");
                 if (enabled)
                 {
-                    key.SetValue(RunValue, "\"" + Application.ExecutablePath + "\"", RegistryValueKind.String);
+                    key.SetValue(RunValue, "\"" + Application.ExecutablePath + "\" --autostart", RegistryValueKind.String);
                 }
                 else
                 {
@@ -44,35 +43,5 @@ namespace ScreenTray
             }
         }
 
-        public static bool IsFirstRun()
-        {
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SettingsKey, false))
-                {
-                    if (key == null) return true;
-                    object value = key.GetValue("WelcomeShown");
-                    return !(value is int && (int)value != 0);
-                }
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        public static void MarkWelcomeShown()
-        {
-            try
-            {
-                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SettingsKey))
-                {
-                    if (key != null) key.SetValue("WelcomeShown", 1, RegistryValueKind.DWord);
-                }
-            }
-            catch
-            {
-            }
-        }
     }
 }

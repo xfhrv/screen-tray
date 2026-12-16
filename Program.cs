@@ -6,17 +6,41 @@ namespace ScreenTray
 {
     internal static class Program
     {
+        private const string InstanceMutexName = @"Local\ScreenTray.SingleInstance";
+        private const string ActivateEventName = @"Local\ScreenTray.Activate";
+
         private static Mutex instanceMutex;
+        private static EventWaitHandle activateEvent;
 
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
+            bool isAutostart = false;
+            if (args != null)
+            {
+                foreach (string arg in args)
+                {
+                    if (string.Equals(arg, "--autostart", StringComparison.OrdinalIgnoreCase))
+                    {
+                        isAutostart = true;
+                    }
+                }
+            }
+
+            try
+            {
+                activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+            }
+            catch (Exception ex)
+            {
+                AppLog.WriteException("创建激活事件失败", ex);
+            }
+
             bool createdNew;
-            instanceMutex = new Mutex(true, @"Local\ScreenTray.SingleInstance", out createdNew);
+            instanceMutex = new Mutex(true, InstanceMutexName, out createdNew);
             if (!createdNew)
             {
-                MessageBox.Show("屏幕小管家已经在运行，请在任务栏右下角的托盘区查看。",
-                    "屏幕小管家", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ActivateRunningInstance();
                 return;
             }
 
@@ -36,13 +60,38 @@ namespace ScreenTray
 
             try
             {
-                Application.Run(new TrayApplicationContext());
+                Application.Run(new TrayApplicationContext(activateEvent, isAutostart));
             }
             catch (Exception ex)
             {
                 AppLog.WriteException("程序启动失败", ex);
                 MessageBox.Show(ex.Message, "屏幕小管家启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        private static void ActivateRunningInstance()
+        {
+            try
+            {
+                using (EventWaitHandle existing = EventWaitHandle.OpenExisting(ActivateEventName))
+                {
+                    existing.Set();
+                }
+                return;
+            }
+            catch (WaitHandleCannotBeOpenedException)
+            {
+                // An older ScreenTray version is running and cannot receive the signal.
+            }
+            catch (Exception ex)
+            {
+                AppLog.WriteException("唤醒已运行实例失败", ex);
+            }
+
+            MessageBox.Show(
+                "屏幕小管家已经在运行，但托盘图标可能没有显示。\r\n\r\n" +
+                "请先在任务管理器中结束 ScreenTray.exe，然后重新运行。",
+                "屏幕小管家", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
     }
 }

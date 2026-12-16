@@ -21,6 +21,7 @@ $sources = @(
     "$root\Program.cs",
     "$root\TrayApplicationContext.cs",
     "$root\TrayFeatures.cs",
+    "$root\TaskbarWatcher.cs",
     "$root\DisplayApi.cs",
     "$root\StartupManager.cs",
     "$root\AppLog.cs",
