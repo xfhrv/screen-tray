@@ -363,6 +363,21 @@ namespace ScreenTray
         {
             AppLog.WriteException(title, ex);
             string message = ex == null ? "发生未知错误。" : ex.Message;
+            Win32Exception win32 = ex as Win32Exception;
+            if (win32 != null && win32.NativeErrorCode == 5)
+            {
+                string diagnostics = DisplayApi.GetDesktopDiagnostics();
+                AppLog.Write("显示会话诊断：" + diagnostics);
+                if (message.IndexOf("诊断：", StringComparison.Ordinal) < 0)
+                {
+                    message += Environment.NewLine + Environment.NewLine +
+                        "Windows 现在不允许修改显示设置（错误码 5 / 拒绝访问）。" + Environment.NewLine +
+                        "常见情况：屏幕锁着或正在显示 UAC 授权框、正被远程桌面 / 远控接管、" +
+                        "或睡眠唤醒 / 虚拟副屏之后的显示会话异常。" + Environment.NewLine +
+                        "请回到本机桌面后重试；仍然失败的话，重启电脑一般可以恢复。" + Environment.NewLine + Environment.NewLine +
+                        "诊断：" + diagnostics;
+                }
+            }
             MessageBox.Show(message, "屏幕小管家 - " + title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 

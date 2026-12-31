@@ -28,7 +28,7 @@ Windows 的显示方向藏在「设置 → 系统 → 屏幕 → 显示方向」
 
 ## 使用
 
-1. 从 [Releases](https://github.com/xfhrv/screen-tray/releases/latest) 下载 `ScreenTray-v1.0.1-windows.zip`。
+1. 从 [Releases](https://github.com/xfhrv/screen-tray/releases/latest) 下载 `ScreenTray-v1.0.2-windows.zip`。
 2. 解压到任意文件夹，保持 `ScreenTray.exe` 和 `ScreenTray.exe.config` 在一起。
 3. 双击 `ScreenTray.exe`。
 4. Windows 11 默认会把新图标收进任务栏右下角的 `^` 溢出区。点开 `^`，找到蓝色显示器图标，可以把它拖到任务栏常驻。
@@ -80,6 +80,17 @@ HKCU\Software\Microsoft\Windows\CurrentVersion\Run
 - 开机自启记录的是 exe 当前路径；移动程序后需要重新勾选一次。
 - 发布包暂未做代码签名，SmartScreen 会在首次运行时提示“发布者未知”；点「仍要运行」或先解除 zip 的锁定。
 
+### 提示「错误码 5 / 拒绝访问」怎么办
+
+错误码 5 表示 Windows 当前不允许这个程序修改显示设置，不是旋转参数写错，也不是显示器不支持。
+这通常发生在：屏幕锁着或正在显示 UAC 授权框、正被远程桌面 / 远控接管、或睡眠唤醒 / 用过虚拟副屏之后，Windows 的显示会话状态没有恢复。
+
+1. 回到这台电脑的桌面（关掉锁屏 / UAC 授权框，断开远控）后再点一次「顺时针旋转 90°」。
+2. 还是不行就重启电脑，一般可以恢复。
+3. 需要进一步排查时，看日志 `%LOCALAPPDATA%\ScreenTray\ScreenTray.log`，里面会记录错误码 5 时的会话号、控制台会话、当前桌面和输入桌面。
+
+程序遇到错误码 5 会先自动重试 3 次（每次重新读取显示配置），仍失败才弹出提示。
+
 ## 从源码构建
 
 需要 Windows + .NET Framework 4.8。不需要安装 .NET SDK，使用系统自带的 `csc.exe`：
@@ -91,7 +102,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 生成 `ScreenTray.exe`。打包发布 zip：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\package.ps1 -Version 1.0.1
+powershell -ExecutionPolicy Bypass -File .\package.ps1 -Version 1.0.2
 ```
 
 ## 项目结构

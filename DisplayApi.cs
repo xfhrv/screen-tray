@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 
 namespace ScreenTray
@@ -54,6 +56,8 @@ namespace ScreenTray
         private const uint SDC_SAVE_TO_DATABASE = 0x00000200;
         private const uint SDC_ALLOW_CHANGES = 0x00000400;
         private const int ERROR_INSUFFICIENT_BUFFER = 122;
+        private const int ERROR_ACCESS_DENIED = 5;
+        private const int WTS_CLIENT_PROTOCOL_TYPE = 16;
         private const uint DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1;
         private const uint DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME = 2;
         private const uint DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO = 9;
@@ -232,6 +236,30 @@ namespace ScreenTray
         [DllImport("user32.dll", SetLastError = true)]
         private static extern int DisplayConfigSetDeviceInfo(ref DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE packet);
 
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetThreadDesktop(uint threadId);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint desiredAccess);
+
+        [DllImport("user32.dll")]
+        private static extern bool CloseDesktop(IntPtr desktop);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool GetUserObjectInformation(IntPtr handle, int index, StringBuilder info, uint length, out uint needed);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("kernel32.dll")]
+        private static extern uint WTSGetActiveConsoleSessionId();
+
+        [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool WTSQuerySessionInformation(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out uint bytesReturned);
+
+        [DllImport("wtsapi32.dll")]
+        private static extern void WTSFreeMemory(IntPtr memory);
+
         public static List<MonitorInfo> GetMonitors()
         {
             DISPLAYCONFIG_PATH_INFO[] paths;
@@ -311,6 +339,47 @@ namespace ScreenTray
         {
             if (monitor == null) throw new ArgumentNullException("monitor");
 
+            int err;
+            int attempt = 0;
+            do
+            {
+                err = SetRotationOnce(monitor, rotation);
+                if (err == 0)
+                {
+                    Thread.Sleep(400);
+                    return;
+                }
+                // ERROR_ACCESS_DENIED can be transient while Windows switches the input desktop
+                // (lock screen, UAC prompt, remote-control hand-over). Wait a moment and rebuild
+                // the request from a fresh QueryDisplayConfig before giving up.
+                if (err == ERROR_ACCESS_DENIED && attempt < 3)
+                {
+                    attempt++;
+                    Thread.Sleep(250);
+                }
+                else
+                {
+                    break;
+                }
+            }
+            while (true);
+
+            if (err == ERROR_ACCESS_DENIED)
+            {
+                throw new Win32Exception(err,
+                    "系统拒绝了屏幕方向更改。错误码：5（拒绝访问）。" + Environment.NewLine + Environment.NewLine +
+                    "这不是显示器不支持旋转，而是 Windows 现在不允许这个程序修改显示设置。" + Environment.NewLine +
+                    "常见情况：屏幕锁着或正在显示 UAC 授权框、正被远程桌面 / 远控接管、" +
+                    "或睡眠唤醒 / 虚拟副屏之后的显示会话异常。" + Environment.NewLine + Environment.NewLine +
+                    "请先回到本机桌面后重试；如果仍然失败，重启电脑一般可以恢复。" + Environment.NewLine + Environment.NewLine +
+                    "诊断：" + GetDesktopDiagnostics());
+            }
+
+            throw new Win32Exception(err, "系统拒绝了屏幕方向更改。错误码：" + err);
+        }
+
+        private static int SetRotationOnce(MonitorInfo monitor, DisplayRotation rotation)
+        {
             DISPLAYCONFIG_PATH_INFO[] paths;
             DISPLAYCONFIG_MODE_INFO[] modes;
             QueryConfig(out paths, out modes);
@@ -366,13 +435,69 @@ namespace ScreenTray
 
             uint flags = SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_APPLY |
                          SDC_SAVE_TO_DATABASE | SDC_ALLOW_CHANGES;
-            int err = SetDisplayConfig((uint)paths.Length, paths, (uint)modes.Length, modes, flags);
-            if (err != 0)
-            {
-                throw new Win32Exception(err, "系统拒绝了屏幕方向更改。错误码：" + err);
-            }
+            return SetDisplayConfig((uint)paths.Length, paths, (uint)modes.Length, modes, flags);
+        }
 
-            Thread.Sleep(400);
+        public static string GetDesktopDiagnostics()
+        {
+            try
+            {
+                string threadDesktop = GetDesktopName(GetThreadDesktop(GetCurrentThreadId()));
+                IntPtr inputDesktop = OpenInputDesktop(0, false, 0x0001); // DESKTOP_READOBJECTS
+                string inputName = GetDesktopName(inputDesktop);
+                if (inputDesktop != IntPtr.Zero) CloseDesktop(inputDesktop);
+
+                uint session = (uint)Process.GetCurrentProcess().SessionId;
+                uint console = WTSGetActiveConsoleSessionId();
+                string protocol;
+                int protocolType = GetSessionProtocolType();
+                if (protocolType == 0) protocol = "本机控制台";
+                else if (protocolType == 2) protocol = "远程桌面";
+                else if (protocolType == 1) protocol = "旧版远程";
+                else protocol = "未知";
+
+                string text = "会话 " + session + "（控制台会话 " + console + "，" + protocol + "）· 当前桌面 " +
+                              (threadDesktop.Length == 0 ? "未知" : threadDesktop) + " · 输入桌面 " +
+                              (inputName.Length == 0 ? "未知" : inputName);
+                if (threadDesktop.Length > 0 && inputName.Length > 0 &&
+                    !string.Equals(threadDesktop, inputName, StringComparison.OrdinalIgnoreCase))
+                {
+                    text += "（当前桌面不是正在接收输入的桌面，可能是锁屏或 UAC 授权框挡住了）";
+                }
+                return text;
+            }
+            catch
+            {
+                return "无法读取桌面诊断信息";
+            }
+        }
+
+        private static string GetDesktopName(IntPtr handle)
+        {
+            if (handle == IntPtr.Zero) return string.Empty;
+            StringBuilder name = new StringBuilder(256);
+            uint needed;
+            if (!GetUserObjectInformation(handle, 2, name, (uint)name.Capacity * 2, out needed)) return string.Empty;
+            return name.ToString();
+        }
+
+        private static int GetSessionProtocolType()
+        {
+            IntPtr buffer;
+            uint bytes;
+            int sessionId = Process.GetCurrentProcess().SessionId;
+            if (!WTSQuerySessionInformation(IntPtr.Zero, sessionId, WTS_CLIENT_PROTOCOL_TYPE, out buffer, out bytes))
+                return -1;
+            try
+            {
+                if (buffer == IntPtr.Zero || bytes < 2) return -1;
+                // WTSClientProtocolType is returned as a WORD (2 bytes) on current Windows.
+                return (int)Marshal.ReadInt16(buffer);
+            }
+            finally
+            {
+                WTSFreeMemory(buffer);
+            }
         }
 
         public static bool SetHdr(MonitorInfo monitor, bool enable)
